@@ -1263,7 +1263,7 @@ class DesignerView(ft.Container):
             # Load the flow list into dropdown
             self.load_flow_list()
 
-            self.run_btn.disabled = False
+            self.run_btn.disabled = self._running_flow is not None
             self.export_btn.disabled = False
 
             self.update_steps_ui()
@@ -1354,7 +1354,9 @@ class DesignerView(ft.Container):
         self.active_flow_id = flow_id
         self.flow_ref = flow_file_handler.get_flow(flow_id)
         self.selected_node_id = None
-        self.run_btn.disabled = False
+        # Only one run at a time: switching flows mid-run used to re-enable
+        # Run, so a second flow could start while the first was still going.
+        self.run_btn.disabled = self._running_flow is not None
         self.export_btn.disabled = False
 
         self.load_flow_list()  # refresh checkmark in menu
@@ -1384,7 +1386,7 @@ class DesignerView(ft.Container):
                     self.flow_ref = flow_file_handler.get_flow(flow_id)
                     self.selected_node_id = None
                     self.load_flow_list()
-                    self.run_btn.disabled = False
+                    self.run_btn.disabled = self._running_flow is not None
                     self.export_btn.disabled = False
                     self.update_steps_ui()
                     self.update_config_ui()
@@ -1706,7 +1708,7 @@ class DesignerView(ft.Container):
 
             self.load_flow_list()
 
-            self.run_btn.disabled = False
+            self.run_btn.disabled = self._running_flow is not None
             self.export_btn.disabled = False
 
             self.update_steps_ui()
@@ -7476,6 +7478,9 @@ output_df = pl.DataFrame({'a': [1, 2, 3], 'b': ['x', 'y', 'z']})"""
     async def run_pipeline(self, e):
         if not self.flow_ref:
             return
+        if self._running_flow is not None:
+            # A run is already going (possibly of another flow).
+            return
 
         # Check hardware license / trial validity before allowing execution
         is_licensed, err = check_license()
@@ -7588,6 +7593,13 @@ output_df = pl.DataFrame({'a': [1, 2, 3], 'b': ['x', 'y', 'z']})"""
                 for node in running_flow.nodes:
                     node.node_stats.is_canceled = False
             self._set_cancel_btn(visible=False)
+            # Node badges show the run's result (Failed / Canceled / Ready).
+            canvas = getattr(self, "canvas", None)
+            if canvas is not None:
+                try:
+                    canvas.refresh_changed_descriptions()
+                except Exception as ex:
+                    logger.debug(f"Canvas status refresh skipped: {ex}")
             self.run_btn.disabled = False
             self.run_btn.icon = original_icon
             if is_mounted(self.run_btn):

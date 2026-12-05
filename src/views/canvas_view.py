@@ -278,7 +278,11 @@ class CanvasView(ft.Container):
                 # (border glow and shadow differ between selected / not-selected)
                 # or when a Save changed the node's description (e.g. a new
                 # query) -- otherwise the card kept showing the old text.
-                if card.is_selected != is_sel or card.current_description() != getattr(card, "built_description", None):
+                if (
+                    card.is_selected != is_sel
+                    or card.current_description() != getattr(card, "built_description", None)
+                    or card.current_status() != getattr(card, "built_status", None)
+                ):
                     card.is_selected = is_sel
                     card.content.controls[1] = card._build_card()
             else:
@@ -320,10 +324,14 @@ class CanvasView(ft.Container):
         return None
 
     def refresh_changed_descriptions(self):
-        """Rebuild only the cached cards whose description text changed (e.g. after a Save)."""
+        """Rebuild only the cached cards whose description text or status
+        badge changed (e.g. after a Save or a Run)."""
         changed = False
         for card in self._card_cache.values():
-            if card.current_description() != getattr(card, "built_description", None):
+            if (
+                card.current_description() != getattr(card, "built_description", None)
+                or card.current_status() != getattr(card, "built_status", None)
+            ):
                 card.content.controls[1] = card._build_card()
                 changed = True
         if changed and is_mounted(self):
