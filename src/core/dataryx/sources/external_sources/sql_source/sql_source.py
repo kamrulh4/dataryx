@@ -43,6 +43,72 @@ _ORACLE_ARRAYSIZE = 10_000
 _ORACLE_CALL_TIMEOUT_MS = 60_000
 
 
+# Column lookups (before a Run) read one sample row, but for a heavy query the
+# database still has to do all the work first -- a client's lookup took
+# 60s+60s and every node click waited for it. Cap the lookup; the columns are
+# filled in by the Run instead.
+_COLUMN_LOOKUP_TIMEOUT_S = 15
+
+_column_lookups_lock = threading.Lock()
+_column_lookups: list[dict] = []
+
+
+def cancel_column_lookups() -> None:
+    """Stop every column lookup still running (called by the flow's Cancel)."""
+    with _column_lookups_lock:
+        lookups = list(_column_lookups)
+    for lookup in lookups:
+        lookup["stop"].set()
+
+
+def _run_column_lookup(engine: Engine, fn, deadline: float):
+    """Run fn(connection) on a worker thread; give up at the deadline or on cancel.
+
+    Returns (finished, result, error). When it gives up, the query is canceled
+    on the database where the driver supports it (Oracle); otherwise it keeps
+    running there and its connection closes when it finishes.
+    """
+    import time
+
+    lookup = {"stop": threading.Event(), "dbapi": None}
+    outcome = {}
+    done = threading.Event()
+
+    def _worker():
+        try:
+            with engine.connect() as connection:
+                lookup["dbapi"] = connection.connection.dbapi_connection
+                try:
+                    outcome["result"] = fn(connection)
+                finally:
+                    lookup["dbapi"] = None
+        except BaseException as ex:
+            outcome["error"] = ex
+        finally:
+            done.set()
+
+    with _column_lookups_lock:
+        _column_lookups.append(lookup)
+    try:
+        threading.Thread(target=_worker, name="dataryx-column-lookup", daemon=True).start()
+        while not done.wait(0.1):
+            if lookup["stop"].is_set() or time.monotonic() >= deadline:
+                break
+    finally:
+        with _column_lookups_lock:
+            _column_lookups.remove(lookup)
+
+    if not done.is_set():
+        dbapi_connection = lookup["dbapi"]
+        if dbapi_connection is not None and hasattr(dbapi_connection, "cancel"):
+            try:
+                dbapi_connection.cancel()
+            except Exception:
+                pass
+        return False, None, None
+    return True, outcome.get("result"), outcome.get("error")
+
+
 def _create_sql_engine(connection_string: str) -> Engine:
     """create_engine(), with dialect-specific tuning applied where it's been
     tested and confirmed safe.
@@ -651,25 +717,42 @@ class SqlSource(BaseSqlSource, ExternalDataSource):
         # and types match what Run produces. result.keys() lower-cased Oracle
         # names ("amount" vs "AMOUNT") and everything was typed String, so
         # column pickers before a Run didn't match the actual data.
-        try:
-            with engine.connect() as connection:
-                sample = pl.read_database(query, connection, infer_schema_length=None)
+        import time
+
+        deadline = time.monotonic() + _COLUMN_LOOKUP_TIMEOUT_S
+        finished, sample, error = _run_column_lookup(
+            engine, lambda connection: pl.read_database(query, connection, infer_schema_length=None), deadline
+        )
+        if finished and error is None:
             return [
                 DataryxColumn.create_from_polars_dtype(name, pl.String() if dtype == pl.Null else dtype)
                 for name, dtype in sample.schema.items()
             ]
-        except Exception as e:
-            logger.warning(f"Typed column lookup failed, falling back to names only: {e}")
-        try:
-            column_names = get_query_columns(engine, query)
+        if not finished:
+            logger.warning(
+                "Column lookup stopped (canceled or took longer than "
+                f"{_COLUMN_LOOKUP_TIMEOUT_S}s); the columns will be filled in after a Run"
+            )
+            return []
+        logger.warning(f"Typed column lookup failed, falling back to names only: {error}")
 
-            columns = [
-                DataryxColumn.create_from_polars_dtype(column_name, pl.String()) for column_name in column_names
-            ]
-            return columns
-        except Exception as e:
-            logger.error(f"Error getting column info for query: {e}")
-            raise e
+        def _names_only(connection):
+            result = connection.execute(text(query))
+            column_names = list(result.keys())
+            result.close()
+            return column_names
+
+        finished, column_names, error = _run_column_lookup(engine, _names_only, deadline)
+        if not finished:
+            logger.warning(
+                "Column lookup stopped (canceled or took longer than "
+                f"{_COLUMN_LOOKUP_TIMEOUT_S}s); the columns will be filled in after a Run"
+            )
+            return []
+        if error is not None:
+            logger.error(f"Error getting column info for query: {error}")
+            raise error
+        return [DataryxColumn.create_from_polars_dtype(column_name, pl.String()) for column_name in column_names]
 
     def parse_schema(self) -> list[DataryxColumn]:
         return self.get_schema()

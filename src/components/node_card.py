@@ -397,6 +397,21 @@ class DraggableNodeCard(ft.GestureDetector):
                     pass
         return desc_text
 
+    def current_status(self) -> str:
+        """Badge text for the node's last result: Failed, Canceled or Ready.
+
+        The badge used to be a fixed green "Ready", even on a node whose run
+        had just failed. results.errors is cleared again when the node's
+        settings are saved, so the badge goes back to Ready after an edit.
+        """
+        results = getattr(self.node, "results", None)
+        error = getattr(results, "errors", None) if results is not None else None
+        if not error:
+            return "Ready"
+        if "canceled by user" in str(error).lower():
+            return "Canceled"
+        return "Failed"
+
     def _build_card(self) -> ft.Container:
         dark = self._is_dark()
 
@@ -404,6 +419,12 @@ class DraggableNodeCard(ft.GestureDetector):
         # Remembered so the canvas can tell when a Save changed the text
         # and the cached card needs rebuilding.
         self.built_description = desc_text
+        status = self.current_status()
+        self.built_status = status
+        status_color = {
+            "Failed": ft.Colors.RED_400,
+            "Canceled": ft.Colors.AMBER_400,
+        }.get(status, ft.Colors.GREEN_400)
 
         friendly_title = NODE_FRIENDLY_NAMES.get(
             self.node_type, self.node_type.replace("_", " ").title()
@@ -515,20 +536,20 @@ class DraggableNodeCard(ft.GestureDetector):
                                 ft.Container(
                                     width=5,
                                     height=5,
-                                    bgcolor=ft.Colors.GREEN_400,
+                                    bgcolor=status_color,
                                     border_radius=3,
                                 ),
                                 ft.Text(
-                                    "Ready",
+                                    status,
                                     size=9,
-                                    color=ft.Colors.GREEN_400,
+                                    color=status_color,
                                     weight=ft.FontWeight.W_500,
                                 ),
                             ],
                             spacing=4,
                             tight=True,
                         ),
-                        bgcolor=ft.Colors.with_opacity(0.1, ft.Colors.GREEN),
+                        bgcolor=ft.Colors.with_opacity(0.1, status_color),
                         padding=ft.Padding(left=6, top=2, right=6, bottom=2),
                         border_radius=10,
                     ),

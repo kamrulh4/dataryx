@@ -13,7 +13,7 @@ dependencies = [
     "pyarrow==24.0.0",
     "pandas==3.0.5",
     "sqlalchemy==2.0.49",
-    "ibm-db==3.2.9",
+    "ibm-db==3.2.8",
     "ibm-db-sa==0.4.4",
     "psycopg2-binary==2.9.12",
     "pymysql==1.2.0",

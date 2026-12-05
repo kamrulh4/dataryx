@@ -1,5 +1,6 @@
 import ast
 import inspect
+import re
 import typing
 
 import polars as pl
@@ -54,6 +55,7 @@ class FlowGraphToPolarsConverter:
         self.last_node_var = None
         self.unsupported_nodes = []
         self.custom_node_classes = {}
+        self._db_engines: set[str] = set()
 
     def _escape_path(self, path: str) -> str:
         if not path:
@@ -1227,39 +1229,100 @@ class FlowGraphToPolarsConverter:
             ))
             return
 
-        self.imports.add("import dataryx as ff")
-
         connection_name = db_settings.database_connection_name
+        engine_var = self._add_db_engine(connection_name, getattr(settings, "user_id", None))
         self._add_code(f"# Read from database using connection: {connection_name}")
 
         if db_settings.query_mode == "query" and db_settings.query:
-            # Query mode - use triple quotes to preserve query formatting
-            self._add_code(f'{var_name} = ff.read_database(')
-            self._add_code(f'    "{connection_name}",')
-            self._add_code('    query="""')
-            # Add each line of the query with proper indentation
-            for line in db_settings.query.split("\n"):
-                self._add_code(f"        {line}")
-            self._add_code('    """,')
-            self._add_chunk_size_arg(db_settings.chunk_size)
-            self._add_code(")")
+            query_lines = db_settings.query.strip().rstrip(";").rstrip().split("\n")
         else:
-            # Table mode
-            self._add_code(f'{var_name} = ff.read_database(')
-            self._add_code(f'    "{connection_name}",')
-            if db_settings.table_name:
-                self._add_code(f'    table_name="{db_settings.table_name}",')
+            table = db_settings.table_name or ""
             if db_settings.schema_name:
-                self._add_code(f'    schema_name="{db_settings.schema_name}",')
-            self._add_chunk_size_arg(db_settings.chunk_size)
-            self._add_code(")")
+                table = f"{db_settings.schema_name}.{table}"
+            query_lines = [f"SELECT * FROM {table}"]
+
+        query_var = f"{var_name}_query"
+        self._add_code(f'{query_var} = """')
+        for line in query_lines:
+            self._add_code(f"    {line}")
+        self._add_code('"""')
+
+        chunk_size = int(db_settings.chunk_size) if db_settings.chunk_size else None
+        if chunk_size:
+            # Same as the app: fetch in batches of chunk_size rows, then combine.
+            self._add_code(f"with {engine_var}.connect() as _conn:")
+            self._add_code(f"    _batches = list(pl.read_database(")
+            self._add_code(f"        {query_var}, _conn, iter_batches=True,")
+            self._add_code(f"        batch_size={chunk_size},  # rows fetched per batch")
+            self._add_code(f"        infer_schema_length=None,")
+            self._add_code(f"    ))")
+            self._add_code(f"    {var_name} = (")
+            self._add_code(f'        pl.concat(_batches, how="vertical_relaxed") if _batches')
+            self._add_code(f"        else pl.read_database({query_var}, _conn, infer_schema_length=None)")
+            self._add_code(f"    ).lazy()")
+        else:
+            self._add_code(f"with {engine_var}.connect() as _conn:")
+            self._add_code(f"    {var_name} = pl.read_database({query_var}, _conn, infer_schema_length=None).lazy()")
 
         self._add_code("")
 
-    def _add_chunk_size_arg(self, chunk_size: int | None) -> None:
-        """Show the Chunk Size setting in the exported read_database call."""
-        if chunk_size:
-            self._add_code(f"    chunk_size={int(chunk_size)},  # rows fetched per batch")
+    def _add_db_engine(self, connection_name: str, user_id: int | None) -> str:
+        """Emit (once per connection) a SQLAlchemy engine for a saved connection.
+
+        Exported code used to call ff.read_database / ff.write_database, which
+        don't exist in the dataryx package, so the script could not run. The
+        URI is rebuilt from the saved connection; the password is never
+        exported and is read from an environment variable instead.
+        """
+        safe = re.sub(r"\W+", "_", connection_name).strip("_") or "db"
+        engine_var = f"engine_{safe.lower()}"
+        if engine_var in self._db_engines:
+            return engine_var
+        self._db_engines.add(engine_var)
+        self.imports.add("from sqlalchemy import create_engine")
+
+        connection = None
+        try:
+            from core.dataryx.database_connection_manager.db_connections import get_local_database_connection
+
+            connection = get_local_database_connection(connection_name, user_id)
+        except Exception:
+            connection = None
+
+        if connection is None:
+            self._add_code(f'# Connection "{connection_name}" was not found on this machine: put its URI here.')
+            self._add_code(f'{engine_var} = create_engine("dialect+driver://USER:PASSWORD@HOST:PORT/DATABASE")')
+            self._add_code("")
+            return engine_var
+
+        from pydantic import SecretStr
+        from core.dataryx.sources.external_sources.sql_source.utils import construct_sql_uri
+
+        placeholder = "DATARYXPASSWORDPLACEHOLDER"
+        uri = construct_sql_uri(
+            database_type=connection.database_type,
+            host=connection.host,
+            port=connection.port,
+            database=connection.database,
+            username=connection.username,
+            password=SecretStr(placeholder),
+            oracle_connect_type=getattr(connection, "oracle_connect_type", "service_name") or "service_name",
+        )
+        env_var = f"DATARYX_PASSWORD_{safe.upper()}"
+        if placeholder in uri:
+            before, after = uri.split(placeholder, 1)
+            self.imports.add("import os")
+            self.imports.add("from urllib.parse import quote_plus")
+            self._add_code(f'# Connection "{connection_name}". The password is not exported:')
+            self._add_code(f"# set the {env_var} environment variable before running.")
+            self._add_code(f"{engine_var} = create_engine(")
+            self._add_code(f'    {before!r} + quote_plus(os.environ["{env_var}"]) + {after!r}')
+            self._add_code(")")
+        else:
+            self._add_code(f'# Connection "{connection_name}"')
+            self._add_code(f"{engine_var} = create_engine({uri!r})")
+        self._add_code("")
+        return engine_var
 
     def _handle_database_writer(
         self, settings: input_schema.NodeDatabaseWriter, var_name: str, input_vars: dict[str, str]
@@ -1286,20 +1349,18 @@ class FlowGraphToPolarsConverter:
             ))
             return
 
-        self.imports.add("import dataryx as ff")
-
         connection_name = db_settings.database_connection_name
         input_df = input_vars.get("main", "df")
+        engine_var = self._add_db_engine(connection_name, getattr(settings, "user_id", None))
+        table = db_settings.table_name
+        if db_settings.schema_name:
+            table = f"{db_settings.schema_name}.{table}"
 
         self._add_code(f"# Write to database using connection: {connection_name}")
-        self._add_code("ff.write_database(")
-        self._add_code(f"    {input_df}.collect(),")
-        self._add_code(f'    "{connection_name}",')
-        self._add_code(f'    "{db_settings.table_name}",')
-        if db_settings.schema_name:
-            self._add_code(f'    schema_name="{db_settings.schema_name}",')
-        if db_settings.if_exists:
-            self._add_code(f'    if_exists="{db_settings.if_exists}",')
+        self._add_code(f"{input_df}.collect().write_database(")
+        self._add_code(f'    "{table}",')
+        self._add_code(f"    {engine_var},")
+        self._add_code(f'    if_table_exists="{db_settings.if_exists or "append"}",')
         self._add_code(")")
         self._add_code(f"{var_name} = {input_df}  # Pass through the input DataFrame")
         self._add_code("")
