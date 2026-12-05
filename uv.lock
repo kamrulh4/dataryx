@@ -476,7 +476,7 @@ requires-dist = [
     { name = "fastexcel", specifier = "==0.20.2" },
     { name = "flet", specifier = "==0.86.0" },
     { name = "httpx", specifier = "==0.28.1" },
-    { name = "ibm-db", specifier = "==3.2.9" },
+    { name = "ibm-db", specifier = "==3.2.8" },
     { name = "ibm-db-sa", specifier = "==0.4.4" },
     { name = "loky", specifier = "==3.5.6" },
     { name = "methodtools", specifier = "==0.4.7" },
@@ -751,17 +751,22 @@ wheels = [
 
 [[package]]
 name = "ibm-db"
-version = "3.2.9"
+version = "3.2.8"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/6c/36/8cd1503b7f947293bb045ec86e6fa60a0bef3bacf1a601840ea65c4b78de/ibm_db-3.2.9.tar.gz", hash = "sha256:0ad6dc4575519a5563fd7f845fc6bc00d688020e1d3ae78d382e79183bc32b0b", size = 276595, upload-time = "2026-05-26T15:41:25.98Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e9/62/a60f0347b7a316cf60585334f7f13015c8aa9543b312ab00c12b2374f11d/ibm_db-3.2.8.tar.gz", hash = "sha256:2e0e59a8a94f2c020c4c62642bb239849dd7f35b6a7bb2f5018b8b67830002bd", size = 269747, upload-time = "2025-12-07T14:11:55.478Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f2/1e/93cb11b58589bab4b58433a54d2eb2716e4a735d9f604f01afe1dc26485c/ibm_db-3.2.9-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:5190366f1d4a777797a39624146cfa99d0884f8a3c7ced1c82c8fb9520d65faa", size = 24166743, upload-time = "2026-04-22T16:28:58.396Z" },
-    { url = "https://files.pythonhosted.org/packages/7f/b4/238c00b95b2697c5e3cf1526057e5389c5d41d7803246c21f5057b5e2318/ibm_db-3.2.9-cp314-cp314-macosx_14_0_arm64.whl", hash = "sha256:d204acdaa08436dd84ef999bb048ff352b7a1deae02752d144586bd278d9d31a", size = 20391505, upload-time = "2026-04-22T16:29:01.228Z" },
-    { url = "https://files.pythonhosted.org/packages/3f/a1/e60b39120807bfafacdbc2a85b5d88b36fccfb36ed45338b792c77b63612/ibm_db-3.2.9-cp314-cp314-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:9eb5725526b046b0d0e1021c30fe2e60078f2f1080010dc93f95d057c51cce0a", size = 40606947, upload-time = "2026-04-22T16:29:04.25Z" },
-    { url = "https://files.pythonhosted.org/packages/46/ec/e44e5c11431a16ec933e10df9bfb55e97001b6946c10eba584219dd78e7a/ibm_db-3.2.9-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:5ccbce68115de998ba99af314b489f36daab5453dbdb69c9a625b3a9722da0e3", size = 43945000, upload-time = "2026-04-22T16:29:07.36Z" },
-    { url = "https://files.pythonhosted.org/packages/a2/9b/8b544037a245e573b4ba21f4b258143e5e4c147c9a75c25eae263ee6a861/ibm_db-3.2.9-cp314-cp314-win32.whl", hash = "sha256:350d6e40c62340b583b6aa4887730a626191290fa91f63d9f7e58ff60edf17af", size = 25562087, upload-time = "2026-04-22T16:29:10.118Z" },
-    { url = "https://files.pythonhosted.org/packages/07/92/6a3749de901a633c4eff94e58fb2263691981582771f9dc03ba54ba226f2/ibm_db-3.2.9-cp314-cp314-win_amd64.whl", hash = "sha256:62b2fc14da8b49895f6d9670a3bdce65d8ea2a5fdabd00303fbe404b8f84d947", size = 29355366, upload-time = "2026-04-22T16:29:13.318Z" },
-    { url = "https://files.pythonhosted.org/packages/2a/04/0730e66aa3dc9c61bc2b1f59abdb274188bc1ae1cafc01705e3724ccead1/ibm_db-3.2.9-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:5fa430ce90eda04f2b1326a84817f09ad6a9f16d475afacb43522debf4283300", size = 24170941, upload-time = "2026-04-22T16:29:16.366Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/50/29eb952817316d687e98c8b49df4b98eaed31ffaf13a5359d99887382c55/ibm_db-3.2.8-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:256257ee5165a9a51c3e4b598800e5589d28f691e7ecb21307aa48ba5b3c4b00", size = 24181282, upload-time = "2025-12-07T14:11:05.471Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/f4/f9cfa73557e4e8cb017cfc3a524a45b4cb167455519fef5de2bb102a890f/ibm_db-3.2.8-cp314-cp314-macosx_14_0_arm64.whl", hash = "sha256:8aef0eeb83eb61bd076810db95e97e62b330dfe0a10d5cef08fe0e461a6da525", size = 20362677, upload-time = "2025-12-07T14:11:07.857Z" },
+    { url = "https://files.pythonhosted.org/packages/65/dc/5118df16cd21955ee6ba1ce079006515499b3fbe27dabbee436988a55149/ibm_db-3.2.8-cp314-cp314-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:64dbf6d2030f0dc33d3583c9e726b6eb8c3fa5c9dcb0390202d6e33615704ba1", size = 40508549, upload-time = "2025-12-07T14:11:10.442Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/5c/3be09dbbae833621c9506d4c1c571bacb9ee6e48ffc94836cd04d0e40609/ibm_db-3.2.8-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:42869f76949f1656c5dcf627139e7f0a883b69e639144c72449396ae041560c5", size = 43822758, upload-time = "2025-12-07T14:11:13.55Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/30/f7773694bd8231d11721750655b6fdda7773b4cdd8925b2da9c3d70f1be8/ibm_db-3.2.8-cp314-cp314-win32.whl", hash = "sha256:ba5851af9cb0eeb124bb6a5e823fc9f043a71fc9b66ee4d605a09a862f93d92d", size = 25534313, upload-time = "2025-12-07T14:11:18.132Z" },
+    { url = "https://files.pythonhosted.org/packages/df/e8/864a476452c464535ae60c1be6af2ccf9b4aa7ebc95251c358a7af5f4a00/ibm_db-3.2.8-cp314-cp314-win_amd64.whl", hash = "sha256:4787f00cc38f43d1e652d6376205b3366ba0029c0aa6b74c22d280a047714a7b", size = 29323028, upload-time = "2025-12-07T14:11:20.623Z" },
+    { url = "https://files.pythonhosted.org/packages/14/55/9958bf543da8b5dc0b838e3a5597e33f7810b0224439e651621e404f171f/ibm_db-3.2.8-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:58c4dde4791c70130671c62c4ee3c97d0534eb51a845b0512be2ee5d508b9ca7", size = 24185575, upload-time = "2025-12-07T14:11:23.168Z" },
+    { url = "https://files.pythonhosted.org/packages/03/af/43ec897ab88eb7c026214e16cd8dacda72f5458bd66b5a134008f22cf864/ibm_db-3.2.8-cp314-cp314t-macosx_14_0_arm64.whl", hash = "sha256:eb71f4ac32d9533308584fc2cfc4276a7c7780c350854c7cbe2adf89cec19466", size = 20366653, upload-time = "2025-12-07T14:11:25.479Z" },
+    { url = "https://files.pythonhosted.org/packages/76/39/be60289063f0a53bee48c31a7c02a387d9576571fd4c8e12d55b8ffaf9b4/ibm_db-3.2.8-cp314-cp314t-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:a4e9838e27396d0eeedcae24cd58e73f0c2b5e153320956772036fed9852a0f6", size = 40555852, upload-time = "2025-12-07T14:11:28.603Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/65/33d0b8e06ce504cf7b7ba354f2c761a7fdbb4f62cd28452afef00fdcdebe/ibm_db-3.2.8-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:a913753acfcda32c83c9fecf5e0c58b5aa6b90367a12cb7cf64f0c567cba9058", size = 43871113, upload-time = "2025-12-07T14:11:31.708Z" },
+    { url = "https://files.pythonhosted.org/packages/53/e7/f2bb2ad30a088a0bc4da70614f31a2cb4575d84ae3d64fe392c2d125ba35/ibm_db-3.2.8-cp314-cp314t-win32.whl", hash = "sha256:8a5d90e78f643a814d5c21da29abc5c9a96fc730fd98d3a8ee3ff09b17a168e6", size = 25538224, upload-time = "2025-12-07T14:11:34.692Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/bc/5068af8c455341f6294a577acfac2cb843bd4495bb9222c58745a922a429/ibm_db-3.2.8-cp314-cp314t-win_amd64.whl", hash = "sha256:ed27b49d64a2d6b538d1cf8534ee5d7fb40f5fa24910bde6db00617a2873756b", size = 29328791, upload-time = "2025-12-07T14:11:37.223Z" },
 ]
 
 [[package]]
