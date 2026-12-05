@@ -2766,6 +2766,14 @@ class FlowGraph:
         self.flow_settings.is_canceled = True
         for node in self.nodes:
             node.cancel()
+        # A column lookup still running for a Database Reader would keep node
+        # clicks waiting after the Cancel; stop those too.
+        try:
+            from core.dataryx.sources.external_sources.sql_source.sql_source import cancel_column_lookups
+
+            cancel_column_lookups()
+        except Exception as ex:
+            logger.debug(f"Could not stop column lookups: {ex}")
 
     def close_flow(self):
         """Performs cleanup operations, such as clearing node caches."""
