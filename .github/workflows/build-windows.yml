@@ -221,11 +221,15 @@ jobs:
           "@
           [System.IO.File]::WriteAllText("$PWD\$stage\AppxManifest.xml", $manifest, (New-Object System.Text.UTF8Encoding $false))
 
-          # Windows SDK tools (preinstalled on windows-latest).
-          $sdkBin = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64" -Directory | Sort-Object Name -Descending | Select-Object -First 1
-          if (-not $sdkBin) { throw "Windows SDK not found" }
-          $makeappx = Join-Path $sdkBin.FullName "makeappx.exe"
-          $signtool = Join-Path $sdkBin.FullName "signtool.exe"
+          # Windows SDK tools (preinstalled on windows-latest). Pick the newest SDK
+          # that actually has makeappx.exe; sort by the version folder, not "x64".
+          $makeappxFile = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makeappx.exe" -ErrorAction SilentlyContinue |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+          if (-not $makeappxFile) { throw "makeappx.exe not found in the Windows SDK" }
+          $makeappx = $makeappxFile.FullName
+          $signtool = Join-Path $makeappxFile.DirectoryName "signtool.exe"
+          if (-not (Test-Path $signtool)) { throw "signtool.exe not found next to makeappx.exe" }
+          Write-Host "Using Windows SDK tools from $($makeappxFile.DirectoryName)"
 
           & $makeappx pack /d $stage /p "Dataryx-store.msix" /o
           if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
