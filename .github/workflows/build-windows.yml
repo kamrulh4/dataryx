@@ -141,3 +141,113 @@ jobs:
         with:
           name: Dataryx-Windows-Installer
           path: Dataryx-Setup.exe
+
+      # ─── MSIX package ─────────────────────────────────────────────────────────
+      # Packs the same build\windows folder the NSIS installer uses; the steps
+      # above are unchanged. Store identity comes from repository variables
+      # (Settings > Secrets and variables > Actions > Variables) once the app
+      # is reserved in Partner Center; until then test placeholders are used.
+      #   MSIX_IDENTITY_NAME           -> Package/Identity/Name
+      #   MSIX_PUBLISHER               -> Package/Identity/Publisher (CN=...)
+      #   MSIX_PUBLISHER_DISPLAY_NAME  -> Publisher display name
+      # Outputs:
+      #   Dataryx-store.msix  unsigned, for Partner Center (the Store signs it)
+      #   Dataryx.msix        signed with a throwaway test certificate
+      #   Dataryx-Test.cer    install into "Trusted People" before Dataryx.msix
+      - name: Build MSIX package
+        shell: powershell
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || 'Dataryx.Dataryx' }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=Dataryx Test' }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || 'Dataryx' }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          # MSIX needs a four-part version; the Store requires the last part to be 0.
+          $version = (Get-Content pyproject.toml | Select-String 'version = "(.+)"').Matches[0].Groups[1].Value
+          $msixVersion = "$version.0"
+          Write-Host "MSIX version: $msixVersion"
+
+          $stage = "msix_stage"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          Copy-Item "build\windows" $stage -Recurse
+          if (-not (Test-Path "$stage\dataryx.exe")) { throw "dataryx.exe not found in build\windows" }
+
+          # Tile/logo images, resized from the app icon.
+          Add-Type -AssemblyName System.Drawing
+          $assets = "$stage\msix-assets"
+          New-Item -ItemType Directory -Path $assets | Out-Null
+          $src = [System.Drawing.Image]::FromFile((Resolve-Path "src\assets\icon.png"))
+          foreach ($logo in @(@{n="Square44x44Logo.png"; s=44}, @{n="Square150x150Logo.png"; s=150}, @{n="StoreLogo.png"; s=50})) {
+            $bmp = New-Object System.Drawing.Bitmap $logo.s, $logo.s
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $g.DrawImage($src, 0, 0, $logo.s, $logo.s)
+            $g.Dispose()
+            $bmp.Save("$assets\$($logo.n)", [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+          }
+          $src.Dispose()
+
+          $esc = [System.Security.SecurityElement]
+          $manifest = @"
+          <?xml version="1.0" encoding="utf-8"?>
+          <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+                   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+                   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+                   IgnorableNamespaces="uap rescap">
+            <Identity Name="$($esc::Escape($env:MSIX_IDENTITY_NAME))" Publisher="$($esc::Escape($env:MSIX_PUBLISHER))" Version="$msixVersion" ProcessorArchitecture="x64" />
+            <Properties>
+              <DisplayName>Dataryx</DisplayName>
+              <PublisherDisplayName>$($esc::Escape($env:MSIX_PUBLISHER_DISPLAY_NAME))</PublisherDisplayName>
+              <Logo>msix-assets\StoreLogo.png</Logo>
+            </Properties>
+            <Dependencies>
+              <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.22621.0" />
+            </Dependencies>
+            <Resources>
+              <Resource Language="en-us" />
+            </Resources>
+            <Applications>
+              <Application Id="Dataryx" Executable="dataryx.exe" EntryPoint="Windows.FullTrustApplication">
+                <uap:VisualElements DisplayName="Dataryx" Description="Dataryx - Visual Data Recipe Tool" BackgroundColor="transparent"
+                                    Square150x150Logo="msix-assets\Square150x150Logo.png" Square44x44Logo="msix-assets\Square44x44Logo.png" />
+              </Application>
+            </Applications>
+            <Capabilities>
+              <rescap:Capability Name="runFullTrust" />
+            </Capabilities>
+          </Package>
+          "@
+          [System.IO.File]::WriteAllText("$PWD\$stage\AppxManifest.xml", $manifest, (New-Object System.Text.UTF8Encoding $false))
+
+          # Windows SDK tools (preinstalled on windows-latest).
+          $sdkBin = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          if (-not $sdkBin) { throw "Windows SDK not found" }
+          $makeappx = Join-Path $sdkBin.FullName "makeappx.exe"
+          $signtool = Join-Path $sdkBin.FullName "signtool.exe"
+
+          & $makeappx pack /d $stage /p "Dataryx-store.msix" /o
+          if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
+
+          # Test signature: the certificate subject must equal the manifest Publisher.
+          Copy-Item "Dataryx-store.msix" "Dataryx.msix"
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $env:MSIX_PUBLISHER -KeyUsage DigitalSignature `
+                    -FriendlyName "Dataryx MSIX Test" -CertStoreLocation "Cert:\CurrentUser\My" `
+                    -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          $pfxPass = ConvertTo-SecureString -String ([guid]::NewGuid().ToString()) -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath "msix_test.pfx" -Password $pfxPass | Out-Null
+          Export-Certificate -Cert $cert -FilePath "Dataryx-Test.cer" | Out-Null
+          $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($pfxPass))
+          & $signtool sign /fd SHA256 /f "msix_test.pfx" /p $plain "Dataryx.msix"
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
+          Remove-Item "msix_test.pfx"
+
+      - name: Upload MSIX Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dataryx-MSIX
+          path: |
+            Dataryx.msix
+            Dataryx-store.msix
+            Dataryx-Test.cer
