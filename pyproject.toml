@@ -17,6 +17,7 @@ dependencies = [
     "ibm-db-sa==0.4.4",
     "psycopg2-binary==2.9.12",
     "pymysql==1.2.0",
+    "pymssql==2.4.7",
     "oracledb==4.0.2",
     "pydantic==2.13.4",
     "httpx==0.28.1",

@@ -45,6 +45,7 @@ class DatabaseView(ft.Container):
                 ft.dropdown.Option("sqlite"),
                 ft.dropdown.Option("db2", text="IBM Db2"),
                 ft.dropdown.Option("oracle", text="Oracle"),
+                ft.dropdown.Option("mssql", text="Microsoft SQL Server"),
             ],
             value="postgres",
             height=45,
@@ -118,7 +119,7 @@ class DatabaseView(ft.Container):
         self.ssl_switch.visible = not is_sqlite
         # ADBC (the "fast" driver) exists for these types only; the others
         # always use SQLAlchemy, so there's no choice to show.
-        has_adbc = self.type_dropdown.value in ("postgres", "oracle", "db2")
+        has_adbc = self.type_dropdown.value in ("postgres", "oracle", "db2", "mssql")
         self.driver_dropdown.visible = has_adbc
         if not has_adbc:
             self.driver_dropdown.value = "sqlalchemy"

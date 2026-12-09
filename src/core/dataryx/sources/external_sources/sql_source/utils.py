@@ -423,6 +423,10 @@ def construct_sql_uri(
         # runs in pure-Python "thin mode" with no such dependency, but only
         # if named explicitly -- otherwise SQLAlchemy reaches for cx_Oracle.
         db_type = "oracle+oracledb"
+    elif db_type in ("mssql", "sqlserver"):
+        # pymssql bundles FreeTDS, so no separate Microsoft ODBC driver has
+        # to be installed on the user's machine (pyodbc would need one).
+        db_type = "mssql+pymssql"
 
     # For SQLite, we handle differently since it uses a file path
     if db_type == "sqlite":

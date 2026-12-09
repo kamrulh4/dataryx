@@ -362,6 +362,15 @@ class BaseSqlSource:
         (Postgres/MySQL/SQLite all accept a bare alias), so it's dropped
         unconditionally rather than only for Oracle/DB2.
         """
+        if dialect == "mssql":
+            # SQL Server has no LIMIT, and a derived table can't hold an
+            # ORDER BY or a CTE -- so put TOP 1 on the outer SELECT instead of
+            # wrapping. A query that already has TOP, or starts with a CTE,
+            # runs as is (the column lookup is time-limited).
+            match = re.match(r"\s*SELECT\s+((?:DISTINCT|ALL)\s+)?", self.query, re.IGNORECASE)
+            if match is None or re.match(r"TOP\b", self.query[match.end():], re.IGNORECASE):
+                return self.query
+            return f"SELECT {match.group(1) or ''}TOP 1 {self.query[match.end():]}"
         if dialect in ("oracle", "ibm_db_sa"):
             if self.query_mode == "query":
                 # DB2's isolation clause (WITH UR/CS/RS/RR) is only valid at the
