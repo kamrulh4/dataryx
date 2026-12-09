@@ -11,6 +11,7 @@ from core.configs import logger
 from core.dataryx.database_connection_manager.db_connections import get_local_database_connection
 from core.dataryx.flow_data_engine.flow_file_column.main import DataryxColumn
 from core.dataryx.sources.external_sources.base_class import ExternalDataSource
+from core.dataryx.sources.external_sources.sql_source import adbc_support
 from core.dataryx.sources.external_sources.sql_source.utils import construct_sql_uri, get_polars_type
 from core.schemas.input_schema import DatabaseSettings, MinimalFieldInfo
 from core.secret_manager.secret_manager import decrypt_secret, get_encrypted_secret
@@ -420,7 +421,7 @@ class BaseSqlSource:
 class SqlSource(BaseSqlSource, ExternalDataSource):
     connection_string: str | None
     read_result: pl.DataFrame | None = None
-    driver: str = "sqlalchemy"   # "sqlalchemy" | "connectorx"
+    driver: str = "sqlalchemy"   # "sqlalchemy" | "adbc"
 
     def __init__(
         self,
@@ -438,15 +439,16 @@ class SqlSource(BaseSqlSource, ExternalDataSource):
         # Set connection-specific attributes
         self.connection_string = connection_string
         self.read_result = None
-        self.driver = driver or "sqlalchemy"
-        # Only meaningful for driver="sqlalchemy" -- connectorx's read path
-        # (pl.read_database_uri) has no batching parameter, it does its own
-        # internal fetching in Rust, so chunk_size is ignored there.
+        self.driver = adbc_support.normalize_driver(driver)
+        # Only meaningful for driver="sqlalchemy" -- ADBC fetches Arrow
+        # batches itself, so chunk_size is ignored there.
         self.chunk_size = chunk_size if chunk_size and chunk_size > 0 else None
         # Set by cancel(); _read_database() stops waiting for the query.
         self._cancel_event = threading.Event()
         # DBAPI connection of the running read, used by cancel() (Oracle).
         self._active_dbapi_connection = None
+        # ADBC cursor of the running read, used by cancel().
+        self._active_adbc_cursor = None
 
     def cancel(self) -> None:
         """Stop waiting for a running query so the app is released at once.
@@ -457,6 +459,15 @@ class SqlSource(BaseSqlSource, ExternalDataSource):
         finishes.
         """
         self._cancel_event.set()
+        adbc_cursor = self._active_adbc_cursor
+        if adbc_cursor is not None:
+            try:
+                adbc_cursor.adbc_cancel()
+                logger.info("Cancel sent to the database")
+            except Exception as ex:
+                logger.info(f"This ADBC driver cannot cancel a running query ({ex}); "
+                            "it keeps running on the database until it finishes")
+            return
         dbapi_connection = self._active_dbapi_connection
         if dbapi_connection is not None and hasattr(dbapi_connection, "cancel"):
             try:
@@ -466,9 +477,6 @@ class SqlSource(BaseSqlSource, ExternalDataSource):
                 logger.warning(f"Could not cancel the query on the database: {ex}")
         elif dbapi_connection is not None:
             logger.info("This database driver cannot cancel a running query; "
-                        "it keeps running on the database until it finishes")
-        elif self.driver == "connectorx":
-            logger.info("ConnectorX cannot cancel a running query; "
                         "it keeps running on the database until it finishes")
 
     def get_initial_data(self) -> list[dict[str, Any]]:
@@ -559,19 +567,17 @@ class SqlSource(BaseSqlSource, ExternalDataSource):
         return outcome["result"]
 
     def _read_database_blocking(self, query: str) -> pl.DataFrame:
-        """Execute a query using the configured driver (sqlalchemy or connectorx)."""
-        if self.driver == "connectorx":
-            # Connector/X needs clean URI without dialect suffixes like +psycopg2
-            cx_uri = self._connectorx_uri(self.connection_string)
-            return pl.read_database_uri(query, cx_uri, engine="connectorx")
+        """Execute a query using the configured driver (sqlalchemy or adbc)."""
+        if self.driver == "adbc":
+            reason = adbc_support.unsupported_reason(self.connection_string)
+            if reason is None:
+                return self._read_database_adbc(query)
+            logger.info(f"Using SQLAlchemy for this read: {reason}")
 
         # "sqlalchemy" driver -- must go through pl.read_database(query, connection)
         # with a real SQLAlchemy engine/connection object. pl.read_database_uri()
-        # (used above for connectorx) only accepts engine="connectorx"/"adbc" and
-        # silently defaults to connectorx if no engine is given -- so calling it
-        # here would ALWAYS use connectorx under the hood regardless of the
-        # "sqlalchemy" driver selection, ignoring any SQLAlchemy-specific dialect
-        # (e.g. connection strings/features connectorx doesn't support).
+        # only accepts engine="connectorx"/"adbc" and silently defaults to
+        # connectorx if no engine is given, so it can't be used here.
         engine = _create_sql_engine(self.connection_string)
         try:
             # stream_results tells dialects that support server-side/named
@@ -628,13 +634,20 @@ class SqlSource(BaseSqlSource, ExternalDataSource):
             self._active_dbapi_connection = None
             engine.dispose()
 
-    @staticmethod
-    def _connectorx_uri(uri: str) -> str:
-        """Strip SQLAlchemy dialect suffixes for Connector/X compatibility.
-        e.g. postgresql+psycopg2://... -> postgresql://...
-        """
-        import re
-        return re.sub(r'(\w+)\+\w+(://)', r'\1\2', uri)
+    def _read_database_adbc(self, query: str) -> pl.DataFrame:
+        """Read with the ADBC driver (Arrow end to end)."""
+        connection = adbc_support.connect(self.connection_string)
+        try:
+            cursor = connection.cursor()
+            self._active_adbc_cursor = cursor
+            try:
+                cursor.execute(query)
+                return pl.from_arrow(cursor.fetch_arrow_table())
+            finally:
+                self._active_adbc_cursor = None
+                cursor.close()
+        finally:
+            connection.close()
 
     def get_pl_df(self) -> pl.DataFrame:
         if self.read_result is None:

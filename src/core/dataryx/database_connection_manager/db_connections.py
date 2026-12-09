@@ -15,6 +15,13 @@ from core.schemas.input_schema import (
 from core.secret_manager.secret_manager import SecretInput, decrypt_secret, store_secret
 
 
+def normalize_driver(driver: str | None) -> str:
+    """ConnectorX was replaced by ADBC; saved connections may still say "connectorx"."""
+    if driver == "connectorx":
+        return "adbc"
+    return driver or "sqlalchemy"
+
+
 def store_database_connection(
     db: Session, connection: FullDatabaseConnection, user_id: int
 ) -> DBConnectionModel:
@@ -174,7 +181,7 @@ def get_database_connection_schema(
             username=db_connection.username,
             password=password_secret.encrypted_value,
             ssl_enabled=db_connection.ssl_enabled,
-            driver=getattr(db_connection, "driver", None) or "sqlalchemy",
+            driver=normalize_driver(getattr(db_connection, "driver", None)),
             oracle_connect_type=getattr(db_connection, "oracle_connect_type", None)
             or "service_name",
         )
@@ -243,7 +250,7 @@ def database_connection_interface_from_db_connection(
         port=db_connection.port,
         database=db_connection.database,
         ssl_enabled=db_connection.ssl_enabled,
-        driver=getattr(db_connection, "driver", None) or "sqlalchemy",
+        driver=normalize_driver(getattr(db_connection, "driver", None)),
         oracle_connect_type=getattr(db_connection, "oracle_connect_type", None)
         or "service_name",
     )
