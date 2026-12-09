@@ -69,17 +69,20 @@ jobs:
             $status = $out | Where-Object { $_ -match '^\s*\{' } | ForEach-Object { $_ | ConvertFrom-Json } |
               Where-Object { $_.kind -eq "install.status" } | Select-Object -Last 1 | ForEach-Object { $_.payload }
             if (-not $status -or -not $status.location) { throw "dbc install $($spec.n) gave no driver location. Output: $($out -join ' | ')" }
-            $manifest = Join-Path $status.location "$($spec.n).toml"
-            $line = Select-String -Path $manifest -Pattern "^windows_amd64\s*=\s*'(.+)'" | Select-Object -First 1
-            if (-not $line) { throw "No windows_amd64 driver in $manifest" }
-            $dll = $line.Matches[0].Groups[1].Value
+            # On Windows dbc writes no .toml (it registers the driver in the
+            # registry), so take the DLL from its install folder,
+            # e.g. oracle_windows_amd64_v0.8.0-beta.1\.
+            $folder = Join-Path $status.location "$($spec.n)_windows_amd64_v$($status.version)"
+            $dlls = @(Get-ChildItem -Path $folder -Filter "*.dll" -File -ErrorAction SilentlyContinue)
+            if ($dlls.Count -ne 1) {
+              Get-ChildItem -Path $status.location -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
+              throw "Expected one driver DLL in $folder, found $($dlls.Count)"
+            }
+            $dll = $dlls[0].FullName
             $target = Join-Path $dest $spec.n
             New-Item -ItemType Directory -Path $target -Force | Out-Null
             Copy-Item $dll $target
-            foreach ($f in @("LICENSE", "NOTICE")) {
-              $p = Join-Path (Split-Path $dll) $f
-              if (Test-Path $p) { Copy-Item $p $target }
-            }
+            Get-ChildItem -Path $folder -File | Where-Object { $_.Name -match '^(LICENSE|NOTICE)' } | Copy-Item -Destination $target
             Write-Host "Bundled $($spec.n) $($status.version): $(Split-Path $dll -Leaf)"
           }
 
