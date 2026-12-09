@@ -214,9 +214,7 @@ jobs:
       #   Dataryx-store.msix  unsigned, for Partner Center (the Store signs it)
       #   Dataryx.msix        signed with a throwaway test certificate
       #   Dataryx-Test.cer    install into "Trusted People" before Dataryx.msix
-      # MSIX paused until the Store submission (remove the "if" to turn it back on).
       - name: Build MSIX package
-        if: ${{ false }}
         shell: powershell
         env:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || 'Dataryx.Dataryx' }}
@@ -310,7 +308,6 @@ jobs:
           Remove-Item "msix_test.pfx"
 
       - name: Upload MSIX Artifact
-        if: ${{ false }}
         uses: actions/upload-artifact@v4
         with:
           name: Dataryx-MSIX
