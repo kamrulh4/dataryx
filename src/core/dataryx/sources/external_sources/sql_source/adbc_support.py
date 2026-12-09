@@ -171,9 +171,14 @@ def _prepare_db2_cli() -> None:
     if sys.platform != "win32":
         return
     try:
-        import ibm_db  # noqa: F401  (only to find its folder)
+        # Find ibm_db's folder without importing it: on Windows the import
+        # itself fails until clidriver\bin is on the DLL path (as in main.py).
+        import importlib.util
 
-        bin_dir = Path(ibm_db.__file__).resolve().parent / "clidriver" / "bin"
+        spec = importlib.util.find_spec("ibm_db")
+        if spec is None or not spec.origin:
+            return
+        bin_dir = Path(spec.origin).resolve().parent / "clidriver" / "bin"
         if bin_dir.is_dir() and str(bin_dir) not in os.environ.get("PATH", ""):
             os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
             if hasattr(os, "add_dll_directory"):
