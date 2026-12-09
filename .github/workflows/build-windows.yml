@@ -65,7 +65,10 @@ jobs:
             if ($spec.pre) { $dbcArgs += "--pre" }
             $out = & uvx @dbcArgs
             if ($LASTEXITCODE -ne 0) { throw "dbc install $($spec.n) failed: $out" }
-            $status = ($out | Select-Object -Last 1 | ConvertFrom-Json).payload
+            # dbc can print a blank line after the JSON, so pick the status line itself.
+            $status = $out | Where-Object { $_ -match '^\s*\{' } | ForEach-Object { $_ | ConvertFrom-Json } |
+              Where-Object { $_.kind -eq "install.status" } | Select-Object -Last 1 | ForEach-Object { $_.payload }
+            if (-not $status -or -not $status.location) { throw "dbc install $($spec.n) gave no driver location. Output: $($out -join ' | ')" }
             $manifest = Join-Path $status.location "$($spec.n).toml"
             $line = Select-String -Path $manifest -Pattern "^windows_amd64\s*=\s*'(.+)'" | Select-Object -First 1
             if (-not $line) { throw "No windows_amd64 driver in $manifest" }
