@@ -642,7 +642,7 @@ class SqlSource(BaseSqlSource, ExternalDataSource):
             self._active_adbc_cursor = cursor
             try:
                 cursor.execute(query)
-                return pl.from_arrow(cursor.fetch_arrow_table())
+                return adbc_support.arrow_to_polars(cursor.fetch_arrow_table())
             finally:
                 self._active_adbc_cursor = None
                 cursor.close()

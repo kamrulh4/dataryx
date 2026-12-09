@@ -96,6 +96,66 @@ def build_adbc_uri(sqlalchemy_uri: str) -> str:
     raise ValueError(f"ADBC is not available for {url.get_backend_name()}")
 
 
+_NUMERIC_TYPE_NAMES = ("numeric", "decimal", "number")
+
+
+def _numeric_scale(metadata: dict | None) -> int | None:
+    """Scale from a Postgres typmod (numeric(p,s) -> ((p << 16) | s) + 4)."""
+    try:
+        typmod = int((metadata or {}).get(b"POSTGRESQL:typmod", b"-1"))
+    except ValueError:
+        return None
+    if typmod < 4:
+        return None
+    return (typmod - 4) & 0xFFFF
+
+
+def arrow_to_polars(table):
+    """Arrow table from an ADBC driver -> Polars DataFrame.
+
+    Some drivers send types Arrow has no native match for as "opaque" columns
+    holding text (Postgres numeric arrives as "1.50"). Unwrap them, and turn
+    numeric ones into Decimal so they match what the SQLAlchemy driver gives.
+    """
+    import polars as pl
+    import pyarrow as pa
+
+    columns, fields, decimals = [], [], {}
+    for index, field in enumerate(table.schema):
+        column = table.column(index)
+        if isinstance(field.type, pa.BaseExtensionType):
+            storage_type = field.type.storage_type
+            column = pa.chunked_array([chunk.storage for chunk in column.chunks], type=storage_type)
+            type_name = (getattr(field.type, "type_name", "") or "").lower()
+            if type_name in _NUMERIC_TYPE_NAMES and pa.types.is_string(storage_type):
+                decimals[field.name] = _numeric_scale(field.metadata)
+            field = pa.field(field.name, storage_type, field.nullable, field.metadata)
+        columns.append(column)
+        fields.append(field)
+    df = pl.from_arrow(pa.Table.from_arrays(columns, schema=pa.schema(fields)))
+
+    for name, scale in decimals.items():
+        if scale is None:
+            # Unconstrained numeric: use the most decimals in the data.
+            scale = (
+                df[name].str.split(".").list.get(1, null_on_oob=True).str.len_chars().max() or 0
+            )
+        # strict=False: values Decimal can't hold (e.g. 'NaN') become null
+        # instead of failing the whole read.
+        df = df.with_columns(pl.col(name).cast(pl.Decimal(38, min(int(scale), 37)), strict=False))
+
+    # The SQLAlchemy driver gives Int64/Float64; use the same widths so a flow
+    # (e.g. a Join key) behaves the same whichever driver the connection uses.
+    widen = {
+        name: pl.Int64 if dtype.is_integer() else pl.Float64
+        for name, dtype in df.schema.items()
+        if (dtype.is_integer() and dtype != pl.Int64 and dtype != pl.UInt64) or dtype == pl.Float32
+    }
+    if widen:
+        df = df.cast(widen)
+    return df
+
+
 def _bundled_driver_path(name: str) -> str | None:
     folder = _APP_ROOT / "adbc_drivers" / name
     if not folder.is_dir():
