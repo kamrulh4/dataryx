@@ -48,7 +48,7 @@ class DatabaseConnection(Base):
     ssl_enabled = Column(Boolean, default=False)
     driver = Column(
         String, default="sqlalchemy", nullable=True
-    )  # "sqlalchemy" | "connectorx"
+    )  # "sqlalchemy" | "adbc"
     # Oracle-only: "service_name" | "sid" -- see FullDatabaseConnection.
     oracle_connect_type = Column(String, default="service_name", nullable=True)
     password_id = Column(Integer, ForeignKey("secrets.id"))

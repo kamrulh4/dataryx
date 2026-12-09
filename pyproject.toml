@@ -29,7 +29,6 @@ dependencies = [
     "polars-ds==0.11.2",
     "fastexcel==0.20.2",
     "xlsxwriter==3.2.9",
-    "connectorx==0.4.5",
     "adbc-driver-manager==1.13.0",
     "polars-simed==0.4.0",
     "deltalake==1.6.0",
