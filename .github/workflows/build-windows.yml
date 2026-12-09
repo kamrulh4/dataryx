@@ -51,9 +51,63 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pub-
 
+      # ADBC drivers (the "fast" database driver) are not pip packages; dbc
+      # downloads them. Put the Windows DLLs (with their LICENSE/NOTICE) into
+      # src/adbc_drivers/<name>/ so flet build packs them into the app.
+      - name: Bundle ADBC drivers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dest = "src\adbc_drivers"
+          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+          foreach ($spec in @(@{n="oracle"; pre=$true}, @{n="db2"; pre=$true}, @{n="postgresql"; pre=$false}, @{n="mssql"; pre=$false})) {
+            $dbcArgs = @("dbc", "install", "--json", $spec.n)
+            if ($spec.pre) { $dbcArgs += "--pre" }
+            $out = & uvx @dbcArgs
+            if ($LASTEXITCODE -ne 0) { throw "dbc install $($spec.n) failed: $out" }
+            $status = ($out | Select-Object -Last 1 | ConvertFrom-Json).payload
+            $manifest = Join-Path $status.location "$($spec.n).toml"
+            $line = Select-String -Path $manifest -Pattern "^windows_amd64\s*=\s*'(.+)'" | Select-Object -First 1
+            if (-not $line) { throw "No windows_amd64 driver in $manifest" }
+            $dll = $line.Matches[0].Groups[1].Value
+            $target = Join-Path $dest $spec.n
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            Copy-Item $dll $target
+            foreach ($f in @("LICENSE", "NOTICE")) {
+              $p = Join-Path (Split-Path $dll) $f
+              if (Test-Path $p) { Copy-Item $p $target }
+            }
+            Write-Host "Bundled $($spec.n) $($status.version): $(Split-Path $dll -Leaf)"
+          }
+
+      # Stop here if a driver doesn't load on Windows (e.g. Db2's CLI library).
+      - name: Check ADBC drivers load
+        working-directory: src
+        run: |
+          uv run python ../scripts/check_adbc_drivers.py
+
       - name: Build Windows Executable
         run: |
           uv run flet build windows --product "Dataryx" --company "Dataryx" --copyright "Copyright (C) 2026" --python-version 3.14
+
+      # Make sure the ADBC drivers really ended up inside the built app.
+      - name: Verify ADBC drivers are in the app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $names = @()
+          $zip = Get-ChildItem "build\windows" -Recurse -Filter "app.zip" | Select-Object -First 1
+          if ($zip) {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+            $names = $archive.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }
+            $archive.Dispose()
+          }
+          $names += Get-ChildItem "build\windows" -Recurse -File | ForEach-Object { $_.FullName -replace '\\', '/' }
+          foreach ($n in @("oracle", "db2", "postgresql", "mssql")) {
+            if (-not ($names | Where-Object { $_ -match "adbc_drivers/$n/.+\.dll$" })) { throw "ADBC $n driver missing from the built app" }
+            Write-Host "ADBC $n driver is in the app"
+          }
 
       # - name: Upload Portable Build Artifact
       #   uses: actions/upload-artifact@v4
@@ -154,7 +208,9 @@ jobs:
       #   Dataryx-store.msix  unsigned, for Partner Center (the Store signs it)
       #   Dataryx.msix        signed with a throwaway test certificate
       #   Dataryx-Test.cer    install into "Trusted People" before Dataryx.msix
+      # MSIX paused until the Store submission (remove the "if" to turn it back on).
       - name: Build MSIX package
+        if: ${{ false }}
         shell: powershell
         env:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || 'Dataryx.Dataryx' }}
@@ -248,6 +304,7 @@ jobs:
           Remove-Item "msix_test.pfx"
 
       - name: Upload MSIX Artifact
+        if: ${{ false }}
         uses: actions/upload-artifact@v4
         with:
           name: Dataryx-MSIX

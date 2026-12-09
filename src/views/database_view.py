@@ -8,6 +8,7 @@ from core.dataryx.database_connection_manager.db_connections import (
     store_database_connection,
     update_database_connection,
     delete_database_connection,
+    normalize_driver,
 )
 from core.schemas.input_schema import FullDatabaseConnection
 from core.secret_manager.secret_manager import decrypt_secret
@@ -44,6 +45,7 @@ class DatabaseView(ft.Container):
                 ft.dropdown.Option("sqlite"),
                 ft.dropdown.Option("db2", text="IBM Db2"),
                 ft.dropdown.Option("oracle", text="Oracle"),
+                ft.dropdown.Option("mssql", text="Microsoft SQL Server"),
             ],
             value="postgres",
             height=45,
@@ -55,7 +57,7 @@ class DatabaseView(ft.Container):
             label="Driver",
             options=[
                 ft.dropdown.Option("sqlalchemy", text="SQLAlchemy"),
-                ft.dropdown.Option("connectorx", text="Connector/X (Fast)"),
+                ft.dropdown.Option("adbc", text="ADBC (Fast)"),
             ],
             value="sqlalchemy",
             height=45,
@@ -115,13 +117,11 @@ class DatabaseView(ft.Container):
         self.user_input.visible = not is_sqlite
         self.pass_input.visible = not is_sqlite
         self.ssl_switch.visible = not is_sqlite
-        # DB2 and Oracle each only have one working driver path here
-        # (SQLAlchemy + ibm_db / oracledb) -- Connector/X needs a separately
-        # installed native client library for both, which we don't bundle,
-        # so there's no real choice to show; force it and hide the dropdown,
-        # same treatment as sqlite.
-        self.driver_dropdown.visible = not is_sqlite and not is_db2 and not is_oracle
-        if is_db2 or is_oracle:
+        # ADBC (the "fast" driver) exists for these types only; the others
+        # always use SQLAlchemy, so there's no choice to show.
+        has_adbc = self.type_dropdown.value in ("postgres", "oracle", "db2", "mssql")
+        self.driver_dropdown.visible = has_adbc
+        if not has_adbc:
             self.driver_dropdown.value = "sqlalchemy"
 
         self.oracle_connect_type_dropdown.visible = is_oracle
@@ -247,8 +247,8 @@ class DatabaseView(ft.Container):
         else:
             for conn in connections:
                 driver_name = (
-                    "Connector/X"
-                    if getattr(conn, "driver", "sqlalchemy") == "connectorx"
+                    "ADBC"
+                    if normalize_driver(getattr(conn, "driver", None)) == "adbc"
                     else "SQLAlchemy"
                 )
                 conn_info = f"{conn.database_type.upper()} ({driver_name}) | {conn.host or 'local'}:{conn.port or ''} | {conn.database}"
@@ -330,7 +330,7 @@ class DatabaseView(ft.Container):
         self.name_input.value = conn.connection_name
         self.name_input.disabled = True
         self.type_dropdown.value = conn.database_type
-        self.driver_dropdown.value = conn.driver
+        self.driver_dropdown.value = normalize_driver(conn.driver)
         self.host_input.value = conn.host or ""
         self.port_input.value = str(conn.port) if conn.port else ""
         self.db_input.value = conn.database or ""
@@ -576,6 +576,29 @@ class DatabaseView(ft.Container):
         else:
             test_query = "SELECT 1"
 
+        def _run_adbc_test():
+            from core.dataryx.sources.external_sources.sql_source import adbc_support
+
+            connection = adbc_support.connect(url)
+            try:
+                cursor = connection.cursor()
+                try:
+                    cursor.execute(test_query)
+                    cursor.fetch_arrow_table()
+                finally:
+                    cursor.close()
+            finally:
+                connection.close()
+
+        def _use_adbc() -> bool:
+            from core.dataryx.sources.external_sources.sql_source import adbc_support
+
+            # Same rule as the real read: unsupported cases use SQLAlchemy.
+            return (
+                normalize_driver(driver) == "adbc"
+                and adbc_support.unsupported_reason(url) is None
+            )
+
         def _run_sqlalchemy_test():
             from sqlalchemy import create_engine, text
 
@@ -589,18 +612,8 @@ class DatabaseView(ft.Container):
         async def run_test_async():
             self.show_toast("Testing connection...")
             try:
-                import polars as pl
-
-                if driver == "connectorx":
-                    import re
-
-                    test_url = re.sub(r"(\w+)\+\w+(://)", r"\1\2", url)
-                    await asyncio.to_thread(
-                        pl.read_database_uri,
-                        test_query,
-                        test_url,
-                        engine="connectorx",
-                    )
+                if _use_adbc():
+                    await asyncio.to_thread(_run_adbc_test)
                 else:
                     # pl.read_database_uri() only accepts engine="connectorx"
                     # or "adbc" -- passing "sqlalchemy" raises ValueError, so

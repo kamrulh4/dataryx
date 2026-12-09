@@ -4,6 +4,7 @@ from core.database.connection import get_db_context
 from core.dataryx.database_connection_manager.db_connections import (
     get_all_database_connections_interface,
     store_database_connection,
+    normalize_driver,
 )
 from core.schemas.input_schema import FullDatabaseConnection
 from services.auth_service import auth_service
@@ -53,8 +54,8 @@ class SecretsView(ft.Container):
 
             for conn in self.connections:
                 driver_name = (
-                    "Connector/X"
-                    if getattr(conn, "driver", "sqlalchemy") == "connectorx"
+                    "ADBC"
+                    if normalize_driver(getattr(conn, "driver", None)) == "adbc"
                     else "SQLAlchemy"
                 )
                 conn_type_driver = f"{conn.database_type.upper()} ({driver_name})"
@@ -123,7 +124,7 @@ class SecretsView(ft.Container):
             label="Driver",
             options=[
                 ft.dropdown.Option("sqlalchemy", text="SQLAlchemy"),
-                ft.dropdown.Option("connectorx", text="Connector/X (Fast)"),
+                ft.dropdown.Option("adbc", text="ADBC (Fast)"),
             ],
             value="sqlalchemy",
             height=42,
@@ -157,7 +158,10 @@ class SecretsView(ft.Container):
             port_input.visible = not is_sqlite
             user_input.visible = not is_sqlite
             pass_input.visible = not is_sqlite
-            driver_input.visible = not is_sqlite
+            # ADBC (the "fast" driver) is offered for Postgres only here.
+            driver_input.visible = type_input.value == "postgres"
+            if not driver_input.visible:
+                driver_input.value = "sqlalchemy"
             self.update()
 
         type_input.on_change = on_type_change

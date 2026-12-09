@@ -835,7 +835,7 @@ class DatabaseConnection(BaseModel):
     port: int | None = None
     database: str | None = None
     url: str | None = None
-    driver: str = "sqlalchemy"  # "sqlalchemy" | "connectorx"
+    driver: str = "sqlalchemy"  # "sqlalchemy" | "adbc"
     oracle_connect_type: str | None = "service_name"  # "service_name" | "sid"
 
 
@@ -851,7 +851,7 @@ class FullDatabaseConnection(BaseModel):
     database: str | None = None
     ssl_enabled: bool | None = False
     url: str | None = None
-    driver: str = "sqlalchemy"  # "sqlalchemy" | "connectorx"
+    driver: str = "sqlalchemy"  # "sqlalchemy" | "adbc"
     # Oracle-only: whether `database` holds a Service Name or a SID -- these
     # are mutually exclusive Oracle connection identifiers and produce
     # different connection URIs. Ignored for every other database_type.
@@ -869,7 +869,7 @@ class FullDatabaseConnectionInterface(BaseModel):
     database: str | None = None
     ssl_enabled: bool | None = False
     url: str | None = None
-    driver: str = "sqlalchemy"  # "sqlalchemy" | "connectorx"
+    driver: str = "sqlalchemy"  # "sqlalchemy" | "adbc"
     oracle_connect_type: str | None = "service_name"  # "service_name" | "sid"
 
 

@@ -167,3 +167,5 @@ storage/
 src/core/configs/serviceAccountKey.json
 *.db
 *.md
+# ADBC drivers are copied in by the Windows build
+src/adbc_drivers/
