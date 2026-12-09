@@ -391,6 +391,8 @@ class DesignerView(ft.Container):
         # code or formula editor pastes a duplicate node onto the canvas
         # instead of pasting text (and Shift+Delete deletes the node).
         self._config_dialog_open = False
+        # Bumped on every node click; only the latest click opens settings.
+        self._select_seq = 0
         # Tracks the single currently-open config AlertDialog instance (or
         # None). show_config_dialog() used to build and show() a brand new
         # AlertDialog on every single node click with no check at all --
@@ -1785,7 +1787,14 @@ class DesignerView(ft.Container):
         # -- a blocking network round trip for an un-run database_reader
         # (or other I/O-bound source). Pre-warm it off-thread first; see
         # _prewarm_node_and_inputs_schema's docstring for the full story.
+        self._select_seq += 1
+        seq = self._select_seq
         await asyncio.to_thread(self._prewarm_node_and_inputs_schema, node_id)
+        # Clicks made while a slow schema lookup was running all finish at
+        # once. Opening and closing several dialogs back to back made Flet
+        # drop the connection, so only the latest click goes on.
+        if seq != self._select_seq:
+            return
         self.update_config_ui()
         if self.selected_node_id is not None:
             self.show_config_dialog()
