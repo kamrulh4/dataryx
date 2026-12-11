@@ -1927,7 +1927,8 @@ class FlowDataEngine:
                 other=right,
                 left_on=join_manager.left_join_keys,
                 right_on=join_manager.right_join_keys,
-                how=join_manager.how,
+                # Polars 2 dropped "outer"; it was the same as "full".
+                how="full" if join_manager.how == "outer" else join_manager.how,
                 suffix="",
             ).rename(reverse_join_key_mapping)
 

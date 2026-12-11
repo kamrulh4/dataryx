@@ -125,7 +125,9 @@ def create_from_path_csv(received_table: input_schema.ReceivedTable) -> pl.LazyF
                 )
                 return data
     else:
-        data = pl.read_csv_batched(
+        # read_csv_batched was removed in Polars 2 (and failed on non-UTF-8
+        # files anyway). read_csv decodes other encodings before parsing.
+        data = pl.read_csv(
             f,
             low_memory=low_mem,
             separator=table_settings.delimiter,
@@ -133,9 +135,8 @@ def create_from_path_csv(received_table: input_schema.ReceivedTable) -> pl.LazyF
             skip_rows=table_settings.starting_from_line,
             encoding=table_settings.encoding,
             ignore_errors=True,
-            batch_size=2,
-        ).next_batches(1)
-        return data[0].lazy()
+        )
+        return data.lazy()
 
 
 def create_random(number_of_records: int = 1000) -> pl.LazyFrame:

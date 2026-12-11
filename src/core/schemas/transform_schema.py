@@ -116,7 +116,7 @@ def get_func_type_mapping(func: str):
 
 def string_concat(*column: str):
     """A simple wrapper to concatenate string columns in Polars."""
-    return pl.col(column).cast(pl.Utf8).str.concat(delimiter=",")
+    return pl.col(column).cast(pl.Utf8).str.join(",")
 
 
 SideLit = Literal["left", "right"]

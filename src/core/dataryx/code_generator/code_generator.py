@@ -397,7 +397,7 @@ class FlowGraphToPolarsConverter:
         self._add_code(f"        {right_df},")
         self._add_code(f"        left_on={left_on},")
         self._add_code(f"        right_on={right_on},")
-        self._add_code(f'        how="{settings.join_input.how}"')
+        self._add_code(f'        how="{"full" if settings.join_input.how == "outer" else settings.join_input.how}"')
         self._add_code("    )")
         self._add_code(")")
 
@@ -736,7 +736,7 @@ class FlowGraphToPolarsConverter:
         self._add_code(f"        {right_df},")
         self._add_code(f"        left_on={left_on},")
         self._add_code(f"        right_on={right_on},")
-        self._add_code(f'        how="{settings.join_input.how}"')
+        self._add_code(f'        how="{"full" if settings.join_input.how == "outer" else settings.join_input.how}"')
         self._add_code("    )")
 
         # Handle right join special case
@@ -1042,7 +1042,7 @@ class FlowGraphToPolarsConverter:
         else:
             # Simple row number
             self._add_code(
-                f"{var_name} = {input_df}.with_row_count(name='{record_input.output_column_name}', offset={record_input.offset})"
+                f"{var_name} = {input_df}.with_row_index(name='{record_input.output_column_name}', offset={record_input.offset})"
             )
         self._add_code("")
 
