@@ -2,7 +2,7 @@ name: Build Windows App
 
 on:
   push:
-    branches: [ main, master, development ]
+    branches: [ main, master, development, polars-2-upgrade ]
   # pull_request:
   #   branches: [ main, master, development ]
   workflow_dispatch:
